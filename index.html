@@ -3701,5 +3701,55 @@ if ("serviceWorker" in navigator) {
   });
 }
 </script>
+
+<script id="SSP_CONTROL_CENTER_BRIDGE">
+/* SSP_CONTROL_CENTER_BRIDGE: envoi sécurisé des événements via Edge Function */
+(function () {
+  "use strict";
+  var sentOpen = false;
+  var timer = null;
+  function startBridge() {
+    if (!window.supabase || !window.supabase.createClient) return;
+    var client;
+    try {
+      client = window.supabase.createClient(
+        "https://lmnclimprmgynfbfciih.supabase.co",
+        "sb_publishable_3BQOmpqllx5P-DyR6Uvz0g_RJOMgsss"
+      );
+    } catch (_) { return; }
+
+    function report(type) {
+      if (!navigator.onLine) return;
+      client.auth.getSession().then(function (res) {
+        if (!res || !res.data || !res.data.session) return;
+        return client.functions.invoke("report-control-center-event", {
+          body: { event_type: type, metadata: { source: "pwa" } }
+        });
+      }).catch(function () {});
+    }
+
+    client.auth.onAuthStateChange(function (event, session) {
+      if (session && (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED")) {
+        if (!sentOpen) { sentOpen = true; report("app_open"); }
+        if (!timer) timer = window.setInterval(function () { report("app_heartbeat"); }, 10 * 60 * 1000);
+      } else if (!session) {
+        sentOpen = false;
+        if (timer) { clearInterval(timer); timer = null; }
+      }
+    });
+
+    client.auth.getSession().then(function (res) {
+      if (res && res.data && res.data.session && !sentOpen) {
+        sentOpen = true;
+        report("app_open");
+        if (!timer) timer = window.setInterval(function () { report("app_heartbeat"); }, 10 * 60 * 1000);
+      }
+    }).catch(function () {});
+  }
+  if (window.__supabaseReady) window.__supabaseReady.then(startBridge).catch(function () {});
+  else window.addEventListener("load", startBridge, { once: true });
+})();
+</script>
+
 </body>
 </html>
