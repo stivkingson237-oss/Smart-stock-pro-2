@@ -3751,5 +3751,52 @@ if ("serviceWorker" in navigator) {
 })();
 </script>
 
+
+<script id="SSP_PUBLIC_VISITOR_TRACKING">
+(function () {
+  "use strict";
+  var endpoint = "https://lmnclimprmgynfbfciih.supabase.co/functions/v1/report-public-visitor-event";
+  var sessionKey = "ssp_public_analytics_session", sessionId;
+  try {
+    sessionId = localStorage.getItem(sessionKey);
+    if (!sessionId || !/^[a-zA-Z0-9_-]{12,100}$/.test(sessionId)) {
+      sessionId = "ssp_" + (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(36).slice(2) + Date.now().toString(36));
+      localStorage.setItem(sessionKey, sessionId);
+    }
+  } catch (_) { sessionId = "ssp_" + Math.random().toString(36).slice(2) + Date.now().toString(36); }
+  function send(type, meta) {
+    try {
+      if (!navigator.onLine) return;
+      fetch(endpoint, { method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({event_type:type,session_id:sessionId,metadata:Object.assign({page:location.pathname.slice(0,100)},meta||{})}),
+        keepalive:true }).catch(function(){});
+    } catch (_) {}
+  }
+  var lastSignup = 0;
+  function signupStarted(action) {
+    if (Date.now()-lastSignup<30000) return;
+    lastSignup=Date.now(); send("signup_started",{action:action||"signup_entry"});
+  }
+  function pageView(){send("page_view",{action:"page_load"});}
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",pageView,{once:true}); else pageView();
+  window.addEventListener("popstate",pageView);
+  window.addEventListener("hashchange",pageView);
+  document.addEventListener("click",function(event){
+    var el=event.target&&event.target.closest?event.target.closest("button, a, [role='button'], input[type='submit']"):null;
+    if(!el)return;
+    var label=String(el.innerText||el.value||el.getAttribute("aria-label")||"").trim().toLowerCase().slice(0,100);
+    if(/(créer|creer|inscri|s'inscrire|compte patron|commencer gratuitement|register|sign up)/i.test(label)){signupStarted("signup_cta");return;}
+    if(el.matches("a[href], [data-tab], [data-click]")){
+      var feature=String(el.getAttribute("data-tab")||el.getAttribute("data-click")||label||"navigation").slice(0,80);
+      send("navigation",{feature:feature,action:"navigation_click"});
+    }
+  },true);
+  document.addEventListener("submit",function(event){
+    var form=event.target, marker=String((form&&(form.id||form.className||form.getAttribute("name")))||"").toLowerCase();
+    if(/signup|register|inscription|patron|create-account/.test(marker))signupStarted("signup_form_submit");
+  },true);
+})();
+</script>
+
 </body>
 </html>
