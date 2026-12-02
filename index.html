@@ -3781,6 +3781,13 @@ if ("serviceWorker" in navigator) {
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",pageView,{once:true}); else pageView();
   window.addEventListener("popstate",pageView);
   window.addEventListener("hashchange",pageView);
+  // Heartbeat discret pour maintenir la connexion sans compter une nouvelle visite.
+  window.setInterval(function () {
+    if (document.visibilityState === "visible") send("app_heartbeat", {action:"active_session"});
+  }, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") send("app_heartbeat", {action:"session_resumed"});
+  });
   document.addEventListener("click",function(event){
     var el=event.target&&event.target.closest?event.target.closest("button, a, [role='button'], input[type='submit']"):null;
     if(!el)return;
