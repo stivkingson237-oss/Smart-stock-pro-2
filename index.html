@@ -3756,7 +3756,7 @@ if ("serviceWorker" in navigator) {
 (function () {
   "use strict";
   var endpoint = "https://lmnclimprmgynfbfciih.supabase.co/functions/v1/report-public-visitor-event";
-  var sessionKey = "ssp_public_analytics_session", sessionId;
+  var sessionKey = "ssp_public_analytics_session", attributionKey = "ssp_traffic_attribution", sessionId;
   try {
     sessionId = localStorage.getItem(sessionKey);
     if (!sessionId || !/^[a-zA-Z0-9_-]{12,100}$/.test(sessionId)) {
@@ -3764,11 +3764,50 @@ if ("serviceWorker" in navigator) {
       localStorage.setItem(sessionKey, sessionId);
     }
   } catch (_) { sessionId = "ssp_" + Math.random().toString(36).slice(2) + Date.now().toString(36); }
+
+  function classifySource(raw) {
+    var value = String(raw || "").toLowerCase();
+    if (/facebook|fb\.com|fbclid/.test(value)) return "Facebook";
+    if (/instagram/.test(value)) return "Instagram";
+    if (/whatsapp|wa\.me/.test(value)) return "WhatsApp";
+    if (/tiktok/.test(value)) return "TikTok";
+    if (/youtube|youtu\.be/.test(value)) return "YouTube";
+    if (/google/.test(value)) return "Google";
+    if (/bing|yahoo|duckduckgo/.test(value)) return "Moteur de recherche";
+    return value ? "Autre site" : "Direct";
+  }
+
+  var attribution = {};
+  try { attribution = JSON.parse(localStorage.getItem(attributionKey) || "{}") || {}; } catch (_) {}
+  var params = new URLSearchParams(location.search);
+  var utmSource = params.get("utm_source");
+  var referrer = document.referrer || "";
+  if (utmSource || referrer || params.has("fbclid")) {
+    var detected = utmSource || (params.has("fbclid") ? "facebook" : referrer);
+    attribution = {
+      source: classifySource(detected),
+      campaign: (params.get("utm_campaign") || "").slice(0,120),
+      medium: (params.get("utm_medium") || "").slice(0,80),
+      referrer: referrer.slice(0,300),
+      landing_page: location.pathname.slice(0,160),
+      captured_at: new Date().toISOString()
+    };
+    try { localStorage.setItem(attributionKey, JSON.stringify(attribution)); } catch (_) {}
+  }
+  if (!attribution.source) attribution = {source:"Direct",campaign:"",medium:"",referrer:"",landing_page:location.pathname.slice(0,160)};
+
   function send(type, meta) {
     try {
       if (!navigator.onLine) return;
       fetch(endpoint, { method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({event_type:type,session_id:sessionId,metadata:Object.assign({page:location.pathname.slice(0,100)},meta||{})}),
+        body:JSON.stringify({event_type:type,session_id:sessionId,metadata:Object.assign({
+          page:location.pathname.slice(0,100),
+          source:attribution.source,
+          campaign:attribution.campaign || null,
+          medium:attribution.medium || null,
+          referrer:attribution.referrer || null,
+          landing_page:attribution.landing_page || null
+        },meta||{})}),
         keepalive:true }).catch(function(){});
     } catch (_) {}
   }
@@ -3781,7 +3820,6 @@ if ("serviceWorker" in navigator) {
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",pageView,{once:true}); else pageView();
   window.addEventListener("popstate",pageView);
   window.addEventListener("hashchange",pageView);
-  // Heartbeat discret pour maintenir la connexion sans compter une nouvelle visite.
   window.setInterval(function () {
     if (document.visibilityState === "visible") send("app_heartbeat", {action:"active_session"});
   }, 5 * 60 * 1000);
