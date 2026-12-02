@@ -3756,7 +3756,7 @@ if ("serviceWorker" in navigator) {
 (function () {
   "use strict";
   var endpoint = "https://lmnclimprmgynfbfciih.supabase.co/functions/v1/report-public-visitor-event";
-  var sessionKey = "ssp_public_analytics_session", attributionKey = "ssp_traffic_attribution", sessionId;
+  var sessionKey = "ssp_public_analytics_session", deviceKey = "ssp_public_visitor_device", attributionKey = "ssp_traffic_attribution", sessionId, deviceId;
   try {
     sessionId = localStorage.getItem(sessionKey);
     if (!sessionId || !/^[a-zA-Z0-9_-]{12,100}$/.test(sessionId)) {
@@ -3764,6 +3764,14 @@ if ("serviceWorker" in navigator) {
       localStorage.setItem(sessionKey, sessionId);
     }
   } catch (_) { sessionId = "ssp_" + Math.random().toString(36).slice(2) + Date.now().toString(36); }
+
+  try {
+    deviceId = localStorage.getItem(deviceKey);
+    if (!deviceId || !/^[a-zA-Z0-9_-]{16,120}$/.test(deviceId)) {
+      deviceId = "sspdev_" + (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(36).slice(2) + Date.now().toString(36));
+      localStorage.setItem(deviceKey, deviceId);
+    }
+  } catch (_) { deviceId = "sspdev_" + Math.random().toString(36).slice(2) + Date.now().toString(36); }
 
   function classifySource(raw) {
     var value = String(raw || "").toLowerCase();
@@ -3801,6 +3809,7 @@ if ("serviceWorker" in navigator) {
       if (!navigator.onLine) return;
       fetch(endpoint, { method:"POST", headers:{"Content-Type":"application/json"},
         body:JSON.stringify({event_type:type,session_id:sessionId,metadata:Object.assign({
+          visitor_device_id:deviceId,
           page:location.pathname.slice(0,100),
           source:attribution.source,
           campaign:attribution.campaign || null,
