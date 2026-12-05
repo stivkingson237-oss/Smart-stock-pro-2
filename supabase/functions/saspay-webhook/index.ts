@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
   if (!localPayment && metadataPaymentId) {
     const { data: byMetadata, error: metadataError } = await supabase
       .from("subscription_payments")
-      .select("id, status, saspay_payment_id")
+      .select("id, status, saspay_payment_id, user_id, plan_code, billing_cycle, amount, currency")
       .eq("id", metadataPaymentId)
       .maybeSingle();
     if (metadataError) lookupError = metadataError;
