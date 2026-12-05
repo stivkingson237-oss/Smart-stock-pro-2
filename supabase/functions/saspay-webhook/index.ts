@@ -20,6 +20,34 @@ function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+async function reportControlCenterPayment(eventType: "subscription_paid" | "payment_failed", payment: any, amount: number, currency: string) {
+  const integrationKey = Deno.env.get("CONTROL_CENTER_INTEGRATION_KEY");
+  if (!integrationKey) return;
+  try {
+    const response = await fetch("https://tldccnusxzmtltutzlhe.supabase.co/functions/v1/ingest-events", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${integrationKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ events: [{
+        event_type: eventType,
+        external_user_id: payment?.user_id || null,
+        amount: Number.isFinite(amount) && amount >= 0 ? amount : null,
+        currency: /^[A-Za-z]{3}$/.test(currency || "") ? currency.toUpperCase() : "XAF",
+        metadata: {
+          webhook_verified: true,
+          provider: "saspay",
+          plan_code: typeof payment?.plan_code === "string" ? payment.plan_code : null,
+          billing_cycle: typeof payment?.billing_cycle === "string" ? payment.billing_cycle : null
+        },
+        occurred_at: new Date().toISOString()
+      }] }),
+      signal: AbortSignal.timeout(2500)
+    });
+    if (!response.ok) console.warn("CONTROL_CENTER_PAYMENT_TELEMETRY_FAILED", response.status);
+  } catch (error) {
+    console.warn("CONTROL_CENTER_PAYMENT_TELEMETRY_UNAVAILABLE", error instanceof Error ? error.message : "unknown");
+  }
+}
+
 async function sign(secret: string, message: string): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -106,7 +134,7 @@ Deno.serve(async (req) => {
 
   let { data: localPayment, error: lookupError } = await supabase
     .from("subscription_payments")
-    .select("id, status, saspay_payment_id")
+    .select("id, status, saspay_payment_id, user_id, plan_code, billing_cycle, amount, currency")
     .eq("saspay_payment_id", transactionId)
     .maybeSingle();
 
@@ -162,6 +190,7 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: "Impossible de confirmer l'abonnement" }, 500);
     }
     if (activation?.activated) {
+      await reportControlCenterPayment("subscription_paid", localPayment, amount, data.currency);
       await supabase.from("saspay_webhook_events")
         .update({ processed_at: new Date().toISOString(), processing_error: null })
         .eq("event_id", idempotencyKey);
@@ -185,6 +214,10 @@ Deno.serve(async (req) => {
     if (failedError) {
       console.error("Mise à jour du paiement échoué impossible:", failedError.message);
       return json({ ok: false, error: "Impossible d'enregistrer l'échec du paiement" }, 500);
+    }
+    if (localPayment.status === "PENDING") {
+      const failedAmount = Number(data.amount ?? localPayment.amount ?? 0);
+      await reportControlCenterPayment("payment_failed", localPayment, failedAmount, String(data.currency || localPayment.currency || "XAF"));
     }
     await supabase.from("saspay_webhook_events")
       .update({ processed_at: new Date().toISOString(), processing_error: null })
