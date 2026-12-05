@@ -2,6 +2,27 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
+async function reportControlCenterEvent(eventType: string, userId: string | null, metadata: Record<string, unknown> = {}) {
+  const integrationKey = Deno.env.get("CONTROL_CENTER_INTEGRATION_KEY");
+  if (!integrationKey) return;
+  try {
+    const response = await fetch("https://tldccnusxzmtltutzlhe.supabase.co/functions/v1/ingest-events", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${integrationKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ events: [{
+        event_type: eventType,
+        external_user_id: userId,
+        currency: "XAF",
+        metadata: { source: "signup_server", signup_method: "patron", ...metadata },
+        occurred_at: new Date().toISOString()
+      }] }),
+      signal: AbortSignal.timeout(2000)
+    });
+    if (!response.ok) console.warn("CONTROL_CENTER_SIGNUP_TELEMETRY_FAILED", response.status);
+  } catch (error) {
+    console.warn("CONTROL_CENTER_SIGNUP_TELEMETRY_UNAVAILABLE", error instanceof Error ? error.message : "unknown");
+  }
+}
 async function hash(value: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
@@ -59,9 +80,11 @@ Deno.serve(async (req) => {
       }
     }
 
+    await reportControlCenterEvent("signup_succeeded", userId, { plan: "FREE" });
     return json({ ok: true, login_email, business_id: biz.id, boutique_id: bt.id });
   } catch (e) {
     if (userId) await admin.auth.admin.deleteUser(userId).catch(() => {});
+    await reportControlCenterEvent("signup_failed", userId, { stage: "signup_patron" });
     console.error("Erreur signup patron:", e);
     return json({ ok: false, error: "Impossible de créer le compte pour le moment." }, 500);
   }
