@@ -2101,7 +2101,9 @@ async function trySyncPatronToCloud(ob, localBoutiqueId, fullName){
       email: ob.email || undefined, password: cp(ob.password), pays: ob.pays,
       entreprise_name: ob.entreprise, devise: ob.devise,
       boutique_name: ob.boutique, boutique_address: ob.adresse || undefined,
-      referral_business_id: (new URLSearchParams(window.location.search).get("ref") || "")
+      referral_business_id: (new URLSearchParams(window.location.search).get("ref") || ""),
+      utm_source: (new URLSearchParams(window.location.search).get("utm_source") || document.referrer || "Direct"),
+      utm_campaign: (new URLSearchParams(window.location.search).get("utm_campaign") || new URLSearchParams(window.location.search).get("utm_medium") || "")
     }});
     if (res.error || !res.data || !res.data.ok) throw (res.error || new Error("signup failed"));
     var d = res.data;
