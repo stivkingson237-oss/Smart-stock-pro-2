@@ -35,19 +35,24 @@ Deno.serve(async (req) => {
     const raw = await req.text();
     if (raw.length > 16384) return json({ ok: false, error: "Requête trop volumineuse." }, 413);
     const b = JSON.parse(raw);
+    await reportControlCenterEvent("signup_started", null, { source: String(b.utm_source || b.source || "signup_form").slice(0, 80) });
     const username = String(b.username || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 64);
     const password = String(b.password || "");
     const entreprise = String(b.entreprise_name || "").trim();
     const boutique = String(b.boutique_name || "").trim();
     const fullName = String(b.full_name || "").trim();
     if (!username || password.length < 8 || password.length > 128 || !entreprise || entreprise.length > 120 || !boutique || boutique.length > 120 || fullName.length > 120) {
+      await reportControlCenterEvent("signup_failed", null, { stage: "validation" });
       return json({ ok: false, error: "Informations invalides. Mot de passe de 8 caractères minimum." }, 400);
     }
     const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") || "unknown";
     const keyHash = await hash(ip + ":" + username);
     const { data: allowed, error: rateError } = await admin.rpc("check_patron_signup_rate_limit", { p_key_hash: keyHash });
     if (rateError) throw rateError;
-    if (allowed !== true) return json({ ok: false, error: "Trop de tentatives. Réessayez dans 15 minutes." }, 429);
+    if (allowed !== true) {
+      await reportControlCenterEvent("signup_failed", null, { stage: "rate_limit" });
+      return json({ ok: false, error: "Trop de tentatives. Réessayez dans 15 minutes." }, 429);
+    }
     const login_email = `${username}@smartstock-pro.internal`;
     const { data: u, error: ue } = await admin.auth.admin.createUser({ email: login_email, password, email_confirm: true,
       user_metadata: { full_name: fullName, telephone: String(b.telephone || "").slice(0, 32), email: b.email ?? null } });
