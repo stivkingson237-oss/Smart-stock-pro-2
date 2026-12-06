@@ -2102,7 +2102,7 @@ async function trySyncPatronToCloud(ob, localBoutiqueId, fullName){
       entreprise_name: ob.entreprise, devise: ob.devise,
       boutique_name: ob.boutique, boutique_address: ob.adresse || undefined,
       referral_business_id: (new URLSearchParams(window.location.search).get("ref") || ""),
-      utm_source: (new URLSearchParams(window.location.search).get("utm_source") || document.referrer || "Direct"),
+      utm_source: (function(){var s=new URLSearchParams(window.location.search).get("utm_source") || document.referrer || "Direct";return /facebook|fb\\.com/i.test(s)?"Facebook":/instagram/i.test(s)?"Instagram":/whatsapp/i.test(s)?"WhatsApp":/tiktok/i.test(s)?"TikTok":/google/i.test(s)?"Google":s;})(),
       utm_campaign: (new URLSearchParams(window.location.search).get("utm_campaign") || new URLSearchParams(window.location.search).get("utm_medium") || "")
     }});
     if (res.error || !res.data || !res.data.ok) throw (res.error || new Error("signup failed"));
