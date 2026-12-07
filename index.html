@@ -3720,24 +3720,32 @@ if ("serviceWorker" in navigator) {
       );
     } catch (_) { return; }
 
-    function report(type) {
+    function report(type, extra) {
       if (!navigator.onLine) return;
       client.auth.getSession().then(function (res) {
         if (!res || !res.data || !res.data.session) return;
+        var metadata = Object.assign({ source: "pwa" }, extra || {});
         return client.functions.invoke("report-control-center-event", {
-          body: { event_type: type, metadata: { source: "pwa" } }
+          body: { event_type: type, metadata: metadata }
         });
       }).catch(function () {});
     }
 
     client.auth.onAuthStateChange(function (event, session) {
       if (session && (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED")) {
+        if (event === "SIGNED_IN") report("login_success");
         if (!sentOpen) { sentOpen = true; report("app_open"); }
         if (!timer) timer = window.setInterval(function () { report("app_heartbeat"); }, 10 * 60 * 1000);
       } else if (!session) {
         sentOpen = false;
         if (timer) { clearInterval(timer); timer = null; }
       }
+    });
+    window.addEventListener("error", function () {
+      report("technical_error", { error_code: "CLIENT_JS_ERROR", error_message: "Client-side JavaScript error" });
+    });
+    window.addEventListener("unhandledrejection", function () {
+      report("technical_error", { error_code: "UNHANDLED_PROMISE", error_message: "Unhandled client promise rejection" });
     });
 
     client.auth.getSession().then(function (res) {
