@@ -3837,6 +3837,16 @@ if ("serviceWorker" in navigator) {
   }
   function pageView(){send("page_view",{action:"page_load"});}
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",pageView,{once:true}); else pageView();
+  var installKey = "ssp_public_pwa_install_sent";
+  function markPwaInstalled() {
+    try {
+      if (localStorage.getItem(installKey) === "1") return;
+      localStorage.setItem(installKey, "1");
+      send("install", { action: "pwa_installed" });
+    } catch (_) {}
+  }
+  if ((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true) markPwaInstalled();
+  window.addEventListener("appinstalled", markPwaInstalled);
   window.addEventListener("popstate",pageView);
   window.addEventListener("hashchange",pageView);
   window.setInterval(function () {
